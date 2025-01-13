@@ -176,6 +176,7 @@
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
+          <!-- Default config shared across tests -->
           <jdkToolchain>
             <version>1.8</version>
             <vendor>Oracle Corporation</vendor>
@@ -207,6 +208,45 @@
               </jdkToolchain>
             </configuration>
           </execution>
+          <execution>
+            <id>test-jdk21</id>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <configuration>
+              <jdkToolchain>
+                <version>21</version>
+              </jdkToolchain>
+            </configuration>
+          </execution>
+
+          <!-- ZGC and non have different memory layout attributes on JDK21, primarily around support for compressedOops -->
+          <execution>
+            <id>test-jdk21-zgc</id>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <configuration>
+              <jdkToolchain>
+                <version>21</version>
+              </jdkToolchain>
+              <argLine>${jvmArgs} -javaagent:${project.build.directory}/${project.build.finalName}-tests.${project.packaging} -Xmx4g -XX:+UseZGC -XX:+ZGenerational</argLine>
+            </configuration>
+          </execution>
+
+          <execution>
+            <id>test-jdk21-nozgc</id>
+            <goals>
+              <goal>test</goal>
+            </goals>
+            <configuration>
+              <jdkToolchain>
+                <version>21</version>
+              </jdkToolchain>
+              <argLine>${jvmArgs} -javaagent:${project.build.directory}/${project.build.finalName}-tests.${project.packaging} -Xmx4g</argLine>
+            </configuration>
+          </execution>
+
         </executions>
       </plugin>
       <plugin>

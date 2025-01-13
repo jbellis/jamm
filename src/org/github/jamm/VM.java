@@ -1,8 +1,10 @@
 package org.github.jamm;
 
+import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -17,7 +19,6 @@ import sun.misc.Unsafe;
  */
 public final class VM
 {
-    private static final boolean DEFAULT_USE_COMPRESSED_OOPS = true;
     private static final int DEFAULT_ALIGNMENT_IN_BYTES = 8;
     private static final int DEFAULT_CONTENDED_PADDING_WIDTH = 128;
 
@@ -46,7 +47,6 @@ public final class VM
      */
     private static String getVMOption(String option) {
         try {
-
             MBeanServer server = ManagementFactory.getPlatformMBeanServer();
             ObjectName mbean = new ObjectName("com.sun.management:type=HotSpotDiagnostic");
             CompositeDataSupport data = (CompositeDataSupport) server.invoke(mbean, "getVMOption", new Object[]{option}, new String[]{"java.lang.String"});
@@ -64,7 +64,6 @@ public final class VM
      * @return the object alignment in bytes if it can be retrieved or the default value (8).
      */
     public static int getObjectAlignmentInBytes() {
-
         String alignment = getVMOption("ObjectAlignmentInBytes");
         return alignment == null ? DEFAULT_ALIGNMENT_IN_BYTES : Integer.parseInt(alignment);
     }
@@ -75,9 +74,8 @@ public final class VM
      * @return {{@code true} if the JVM use compressed references {@code false} otherwise.
      */
     public static boolean useCompressedOops() {
-
         String useCompressedOops = getVMOption("UseCompressedOops");
-        return useCompressedOops == null ? DEFAULT_USE_COMPRESSED_OOPS : Boolean.parseBoolean(useCompressedOops);
+        return useCompressedOops == null ? getDefaultUseCompressedOops() : Boolean.parseBoolean(useCompressedOops);
     }
 
     /**
@@ -86,7 +84,6 @@ public final class VM
      * @return {{@code true} if the JVM use compressed class pointers {@code false} otherwise.
      */
     public static boolean useCompressedClassPointers() {
-
         String useCompressedClassPointers = getVMOption("UseCompressedClassPointers");
         return useCompressedClassPointers == null ? useCompressedOops() : Boolean.parseBoolean(useCompressedClassPointers);
     }
@@ -97,7 +94,6 @@ public final class VM
      * @return {{@code true} if the JVM use empty slots in super class {@code false} otherwise.
      */
     public static boolean useEmptySlotsInSuper() {
-
         String useEmptySlotsInSuper = getVMOption("UseEmptySlotsInSupers");
         return useEmptySlotsInSuper == null ? false : Boolean.parseBoolean(useEmptySlotsInSuper);
     }
@@ -108,7 +104,6 @@ public final class VM
      * @return {{@code true} if the JVM restricts the use of {@code @Contended} to internal classes, {@code false} otherwise.
      */
     public static boolean restrictContended() {
-
         String restrictContended = getVMOption("RestrictContended");
         return restrictContended == null ? true : Boolean.parseBoolean(restrictContended);
     }
@@ -119,7 +114,6 @@ public final class VM
      * @return {{@code true} if {@code @Contended} annotations are enabled, {@code false} otherwise.
      */
     public static boolean enableContended() {
-
         String enableContended = getVMOption("EnableContended");
         return enableContended == null ? true : Boolean.parseBoolean(enableContended);
     }
@@ -131,7 +125,6 @@ public final class VM
      * @return the number of bytes used to pad the fields/classes annotated with {@code Contended}.
      */
     public static int contendedPaddingWidth() {
-
         String contendedPaddingWidth = getVMOption("ContendedPaddingWidth");
         return contendedPaddingWidth == null ? DEFAULT_CONTENDED_PADDING_WIDTH : Integer.parseInt(contendedPaddingWidth);
     }
@@ -169,6 +162,40 @@ public final class VM
     }
 
     /**
+     * @return the numeric integer major version of the JVM
+     */
+    public static int getMajorVersion() {
+        return Integer.parseInt(System.getProperty("java.version").split("\\.")[0]);
+
+    }
+
+    /**
+     * For JDK's < 21, compressedOops is true by default. On JDK21 using ZGC, since the algorithm relies on colored pointers,
+     * it needs the full non-compressed object pointers, so we need to confirm if we're running JDK21 and ZGC.
+     *
+     * As per the JDK JEP, compressed oops is only disabled if ZGC is in use: https://bugs.openjdk.org/browse/JDK-8205334
+     *  "Using compressed oops and/or compressed class points is not supported. The `-XX:+UseCompressedOops` and
+     *  `-XX:+UseCompressedClassPointers` options are disabled by default. Enabling them will have no effect."
+     *
+     * @return whether the provided major default configuration is expected to use compressed oops
+     */
+    public static boolean getDefaultUseCompressedOops() {
+        if (getMajorVersion() < 21)
+            return true;
+        return !isUsingZGC();
+    }
+
+    public static boolean isUsingZGC() {
+        List<GarbageCollectorMXBean> gcBeans = ManagementFactory.getGarbageCollectorMXBeans();
+        for (GarbageCollectorMXBean gcBean : gcBeans) {
+            if (gcBean.getName().contains("ZGC")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Utility method using {@code Unsafe} to print the field offset for debugging.
      *
      * @param obj the object to analyze
@@ -180,14 +207,11 @@ public final class VM
         Class<?> type = obj.getClass();
 
         if (type.isArray()) {
-
             System.out.println("---------------------------------------------------------------------------------");
             System.out.println("Memory layout for: " + obj.getClass().getComponentType().getName() + "[]");
             System.out.println("arrayBaseOffset : " + UNSAFE.arrayBaseOffset(obj.getClass()));
             System.out.println("---------------------------------------------------------------------------------");
-
         } else {
-
             Map<Long, String> fieldInfo = new TreeMap<>();
             while (type != null) {
                 for (Field f : type.getDeclaredFields()) {
